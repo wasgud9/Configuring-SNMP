@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SNMP Configuration Guide - Cisco MDS 9000 & Nagios Integration</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <header>
+        <div class="container">
+            <h1>📡 SNMP Configuration Guide</h1>
+            <p class="subtitle">Cisco MDS 9000 Series SAN Switches + Nagios Monitoring</p>
+        </div>
+    </header>
+
+    <nav class="navbar">
+        <div class="container">
+            <ul>
+                <li><a href="#introduction">Introduction</a></li>
+                <li><a href="#prerequisites">Prerequisites</a></li>
+                <li><a href="#switch-config">Switch Configuration</a></li>
+                <li><a href="#nagios-setup">Nagios Setup</a></li>
+                <li><a href="#testing">Testing & Validation</a></li>
+                <li><a href="#troubleshooting">Troubleshooting</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <main class="container">
+        <!-- Introduction Section -->
+        <section id="introduction" class="content-section">
+            <h2>📖 Introduction</h2>
+            <div class="info-box">
+                <p>This comprehensive guide will walk you through configuring SNMP (Simple Network Management Protocol) on Cisco MDS 9000 series Fibre Channel switches and integrating them with Nagios for proactive monitoring of your SAN infrastructure.</p>
+            </div>
+            
+            <h3>Why Monitor SAN Switches?</h3>
+            <ul class="benefits-list">
+                <li><strong>Port Status Monitoring:</strong> Track FC port up/down states</li>
+                <li><strong>Performance Metrics:</strong> Monitor bandwidth, errors, and discards</li>
+                <li><strong>Hardware Health:</strong> Check power supplies, fans, and temperature</li>
+                <li><strong>Fabric Events:</strong> Get alerts on fabric reconfigurations</li>
+                <li><strong>Capacity Planning:</strong> Track SFP transceiver health and optical levels</li>
+            </ul>
+
+            <h3>Architecture Overview</h3>
+            <div class="diagram-box">
+                <pre class="ascii-diagram">
+┌─────────────────┐      SNMP (UDP 161)     ┌─────────────────┐
+│   Cisco MDS     │ ◄─────────────────────► │     Nagios      │
+│   9000 Series   │      SNMP Traps         │     Server      │
+│   SAN Switch    │ ◄─────────────────────► │                 │
+│                 │      (UDP 162)          │                 │
+└─────────────────┘                         └─────────────────┘
+        │                                           │
+        │           ┌─────────────────┐             │
+        └─────────► │   SNMPTT /      │ ◄───────────┘
+                    │   Trap Handler  │
+                    └─────────────────┘
+                </pre>
+            </div>
+        </section>
+
+        <!-- Prerequisites Section -->
+        <section id="prerequisites" class="content-section">
+            <h2>✅ Prerequisites</h2>
+            
+            <div class="checklist">
+                <h3>Required Components</h3>
+                <ul>
+                    <li>Cisco MDS 9000 Series Switch (91xx, 92xx, 93xx, 95xx, 97xx)</li>
+                    <li>NX-OS Software (6.x or later recommended)</li>
+                    <li>Nagios Core or Nagios XI installed</li>
+                    <li>snmp-mibs-downloader package</li>
+                    <li>net-snmp utilities</li>
+                    <li>Network connectivity between Nagios server and SAN switch</li>
+                    <li>Administrative access to the MDS switch</li>
+                </ul>
+            </div>
+
+            <div class="warning-box">
+                <h4>⚠️ Important Notes</h4>
+                <ul>
+                    <li>Ensure you have a maintenance window for configuration changes</li>
+                    <li>Back up your current switch configuration before making changes</li>
+                    <li>Use SNMPv3 for production environments (more secure than v2c)</li>
+                    <li>Document all community strings and credentials securely</li>
+                </ul>
+            </div>
+
+            <h3>Install Required Packages on Nagios Server</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>RHEL/CentOS/Rocky Linux</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># Install SNMP utilities and MIBs
+sudo yum install -y net-snmp net-snmp-utils snmp-mibs-downloader
+
+# Download MIBs
+download-mibs
+
+# Install Nagios plugins for SNMP
+sudo yum install -y nagios-plugins-snmp</code></pre>
+            </div>
+
+            <div class="code-block">
+                <div class="code-header">
+                    <span>Ubuntu/Debian</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># Install SNMP utilities and MIBs
+sudo apt-get update
+sudo apt-get install -y snmp snmpd snmp-mibs-downloader libsnmp-dev
+
+# Download MIBs
+sudo download-mibs
+
+# Install Nagios plugins
+sudo apt-get install -y nagios-plugins-snmp</code></pre>
+            </div>
+        </section>
+
+        <!-- Switch Configuration Section -->
+        <section id="switch-config" class="content-section">
+            <h2>🔧 Cisco MDS 9000 Switch Configuration</h2>
+
+            <div class="tabs">
+                <button class="tab-btn active" data-tab="snmpv2">SNMPv2c (Basic)</button>
+                <button class="tab-btn" data-tab="snmpv3">SNMPv3 (Recommended)</button>
+                <button class="tab-btn" data-tab="complete">Complete Config</button>
+            </div>
+
+            <!-- SNMPv2c Tab -->
+            <div id="snmpv2" class="tab-content active">
+                <h3>Configuring SNMPv2c</h3>
+                <div class="info-box">
+                    <p><strong>Note:</strong> SNMPv2c uses community strings (plaintext passwords). Use only in isolated management networks or for testing.</p>
+                </div>
+
+                <div class="code-block">
+                    <div class="code-header">
+                        <span>MDS Switch CLI - SNMPv2c Configuration</span>
+                        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                    </div>
+                    <pre><code>! Enter configuration mode
+configure terminal
+
+! Enable the SNMP feature
+feature snmp
+
+! Set system contact and location (optional but recommended)
+snmp-server contact "SAN Admin Team &lt;san-admin@company.com&gt;"
+snmp-server location "Data Center A - Rack 15"
+
+! Configure read-only community string (for monitoring)
+snmp-server community MONITORING_RO ro
+
+! Configure read-write community string (if needed for automation)
+! snmp-server community ADMIN_RW rw
+
+! Specify Nagios server as SNMP manager (for traps)
+snmp-server host 192.168.1.100 traps version 2c MONITORING_RO
+
+! Enable specific traps (optional - enables all by default)
+snmp-server enable traps link
+snmp-server enable traps port-security
+snmp-server enable traps fcrxbbcredit
+snmp-server enable traps zone
+snmp-server enable traps config
+
+! Set SNMP server enable trap link status change
+snmp-server enable traps link
+
+! Save configuration
+copy running-config startup-config</code></pre>
+                </div>
+            </div>
+
+            <!-- SNMPv3 Tab -->
+            <div id="snmpv3" class="tab-content">
+                <h3>Configuring SNMPv3 (Recommended for Production)</h3>
+                <div class="success-box">
+                    <p><strong>✓ Best Practice:</strong> SNMPv3 provides authentication and encryption, making it suitable for production environments.</p>
+                </div>
+
+                <div class="code-block">
+                    <div class="code-header">
+                        <span>MDS Switch CLI - SNMPv3 Configuration</span>
+                        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                    </div>
+                    <pre><code>! Enter configuration mode
+configure terminal
+
+! Enable the SNMP feature
+feature snmp
+
+! Set system contact and location
+snmp-server contact "SAN Admin Team &lt;san-admin@company.com&gt;"
+snmp-server location "Data Center A - Rack 15"
+
+! Create SNMPv3 group with authentication and privacy
+snmp-server group MYMONITORINGGROUP v3 priv
+
+! Create SNMPv3 user with SHA authentication and AES encryption
+! Replace 'AuthPassword123!' and 'PrivPassword123!' with strong passwords
+snmp-server user MYMONITORINGUSER MYMONITORINGGROUP v3 auth sha AuthPassword123! priv aes-128 PrivPassword123!
+
+! Configure the Nagios server as SNMP manager for v3
+snmp-server host 192.168.1.100 traps version 3 priv MYMONITORINGUSER
+
+! Enable specific traps
+snmp-server enable traps link
+snmp-server enable traps port-security
+snmp-server enable traps fcrxbbcredit
+snmp-server enable traps zone
+snmp-server enable traps config
+
+! Optionally restrict SNMP access to management network
+! snmp-server community MONITORING_RO ro 10.10.10.0/24
+
+! Save configuration
+copy running-config startup-config</code></pre>
+                </div>
+
+                <div class="warning-box">
+                    <h4>🔐 Security Recommendations</h4>
+                    <ul>
+                        <li>Use passwords with at least 12 characters (uppercase, lowercase, numbers, special chars)</li>
+                        <li>Change default community strings immediately</li>
+                        <li>Restrict SNMP access using ACLs to management network only</li>
+                        <li>Regularly rotate SNMP credentials</li>
+                        <li>Use SNMPv3 authPriv mode (authentication + privacy) for production</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Complete Config Tab -->
+            <div id="complete" class="tab-content">
+                <h3>Complete Configuration Example</h3>
+                <div class="code-block">
+                    <div class="code-header">
+                        <span>Full MDS Switch SNMP Configuration</span>
+                        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                    </div>
+                    <pre><code>! ============================================
+! Cisco MDS 9000 - Complete SNMP Configuration
+! ============================================
+
+configure terminal
+
+! Enable SNMP feature
+feature snmp
+
+! System Information
+snmp-server contact "SAN Operations &lt;san-ops@example.com&gt;"
+snmp-server location "Primary DC - Row C - Rack 22"
+
+! SNMPv2c Community (for legacy systems - use with caution)
+snmp-server community LegacyMonitor ro 10.10.10.0/24
+
+! SNMPv3 Group and User (Production)
+snmp-server group ProdMonitoring v3 priv
+snmp-server user sanmonitor ProdMonitoring v3 auth sha Str0ngAuthP@ss! priv aes-128 Str0ngPrivP@ss!
+
+! SNMP Managers (Nagios Servers)
+snmp-server host 10.10.10.50 traps version 2c LegacyMonitor
+snmp-server host 10.10.10.51 traps version 3 priv sanmonitor
+
+! Enable Traps
+snmp-server enable traps link
+snmp-server enable traps port-security
+snmp-server enable traps fcrxbbcredit
+snmp-server enable traps zone
+snmp-server enable traps config
+snmp-server enable traps fcns
+snmp-server enable traps license
+
+! SNMP Packet Size (increase for better performance)
+snmp-server packetsize 8192
+
+! Access Control (restrict to management subnet)
+ip access-list SNMP-MGMT
+  10 permit ip 10.10.10.0/24 any
+  
+snmp-server community MONITORING_RO ro SNMP-MGMT
+
+! End configuration
+end
+
+! Verify configuration
+show snmp community
+show snmp user
+show snmp host
+show running-config snmp
+
+! Save to startup config
+copy running-config startup-config</code></pre>
+                </div>
+            </div>
+
+            <h3>Verification Commands</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>Verify SNMP Configuration</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code>! Check SNMP status
+show snmp
+
+! View configured communities
+show snmp community
+
+! View SNMPv3 users
+show snmp user
+
+! View SNMP hosts (trap destinations)
+show snmp host
+
+! Check SNMP statistics
+show snmp statistics
+
+! Test SNMP locally on switch
+test snmp request v3 usr sanmonitor 127.0.0.1</code></pre>
+            </div>
+        </section>
+
+        <!-- Nagios Setup Section -->
+        <section id="nagios-setup" class="content-section">
+            <h2>🖥️ Nagios Configuration</h2>
+
+            <h3>Step 1: Configure SNMP MIBs</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>/etc/snmp/snmp.conf</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># Enable MIB loading for better OID names
+mibs +ALL
+mibdirs +/usr/share/snmp/mibs</code></pre>
+            </div>
+
+            <h3>Step 2: Define MDS Switch Host in Nagios</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>/usr/local/nagios/etc/objects/mds-switch.cfg</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># Cisco MDS 9000 Switch Definition
+define host {
+    use                     generic-switch
+    host_name               mds-9148-dc1
+    alias                   MDS 9148 - DataCenter 1
+    address                 192.168.1.10
+    max_check_attempts      5
+    check_interval          5
+    retry_interval          1
+    contact_groups          san-admins
+    notification_interval   30
+    notification_period     24x7
+}
+
+# SNMPv2c Service Checks
+define service {
+    use                     generic-service
+    host_name               mds-9148-dc1
+    service_description     SNMP Status
+    check_command           check_snmp!-C MONITORING_RO -o sysUpTime.0
+    normal_check_interval   5
+    retry_check_interval    1
+}
+
+define service {
+    use                     generic-service
+    host_name               mds-9148-dc1
+    service_description     CPU Utilization
+    check_command           check_snmp!-C MONITORING_RO -o cpmCPUUtilization.0 -w 70 -c 90
+    normal_check_interval   5
+    retry_check_interval    1
+}
+
+define service {
+    use                     generic-service
+    host_name               mds-9148-dc1
+    service_description     Memory Usage
+    check_command           check_snmp!-C MONITORING_RO -o cpmMemoryUsed.0 -w 70 -c 90
+    normal_check_interval   5
+    retry_check_interval    1
+}
+
+# SNMPv3 Service Checks (Recommended)
+define service {
+    use                     generic-service
+    host_name               mds-9148-dc1
+    service_description     SNMPv3 Status
+    check_command           check_snmp!-H 192.168.1.10 -l authPriv -u MYMONITORINGUSER -a SHA -A 'AuthPassword123!' -x AES -X 'PrivPassword123!' -o sysUpTime.0
+    normal_check_interval   5
+    retry_check_interval    1
+}</code></pre>
+            </div>
+
+            <h3>Step 3: Advanced Port Monitoring</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>FC Port Status Monitoring</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># Monitor specific FC port status
+define service {
+    use                     generic-service
+    host_name               mds-9148-dc1
+    service_description     FC Port 1 Status
+    check_command           check_snmp!-C MONITORING_RO -o ifOperStatus.1 -r 1 -l "Port 1 is down"
+    normal_check_interval   2
+    retry_check_interval    1
+}
+
+# Monitor port errors
+define service {
+    use                     generic-service
+    host_name               mds-9148-dc1
+    service_description     FC Port 1 Errors
+    check_command           check_snmp!-C MONITORING_RO -o ifInErrors.1 -w 10 -c 100
+    normal_check_interval   5
+    retry_check_interval    1
+}
+
+# Monitor SFP transceiver temperature
+define service {
+    use                     generic-service
+    host_name               mds-9148-dc1
+    service_description     SFP Temperature
+    check_command           check_snmp!-C MONITORING_RO -o entSensorValue.1 -u C -w 60 -c 70
+    normal_check_interval   5
+    retry_check_interval    1
+}</code></pre>
+            </div>
+
+            <h3>Step 4: Configure SNMP Trap Handling</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>/etc/snmp/snmptrapd.conf</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># SNMP Trap Daemon Configuration
+authCommunity log,execute,public MONITORING_RO
+authUser log,execute MYMONITORINGUSER
+
+# Forward traps to Nagios
+traphandle /usr/lib64/nagios/plugins/eventhandlers/handle_snmp_trap.pl
+
+# Log traps
+logOption f /var/log/snmptrapd.log</code></pre>
+            </div>
+
+            <div class="code-block">
+                <div class="code-header">
+                    <span>Start SNMP Trap Daemon</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># Enable and start snmptrapd
+sudo systemctl enable snmptrapd
+sudo systemctl start snmptrapd
+
+# Verify it's running
+sudo systemctl status snmptrapd
+
+# Check logs
+sudo tail -f /var/log/snmptrapd.log</code></pre>
+            </div>
+
+            <h3>Step 5: Nagios Command Definitions</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>/usr/local/nagios/etc/objects/commands.cfg</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># SNMPv2c Check Command
+define command {
+    command_name    check_snmp
+    command_line    $USER1$/check_snmp -H $HOSTADDRESS$ $ARG1$
+}
+
+# SNMPv3 Check Command
+define command {
+    command_name    check_snmp_v3
+    command_line    $USER1$/check_snmp -H $HOSTADDRESS$ -l authPriv -u $ARG1$ -a SHA -A '$ARG2$' -x AES -X '$ARG3$' $ARG4$
+}
+
+# Check Switch Uptime
+define command {
+    command_name    check_switch_uptime
+    command_line    $USER1$/check_snmp -H $HOSTADDRESS$ -C $ARG1$ -o sysUpTime.0
+}
+
+# Check Port Status
+define command {
+    command_name    check_port_status
+    command_line    $USER1$/check_snmp -H $HOSTADDRESS$ -C $ARG1$ -o ifOperStatus.$ARG2$ -r 1
+}
+
+# Check Fabric Performance
+define command {
+    command_name    check_fabric_perf
+    command_line    $USER1$/check_snmp -H $HOSTADDRESS$ -C $ARG1$ -o t11FcRouteDiscovered.0
+}</code></pre>
+            </div>
+        </section>
+
+        <!-- Testing Section -->
+        <section id="testing" class="content-section">
+            <h2>🧪 Testing & Validation</h2>
+
+            <h3>Test SNMP from Nagios Server</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>SNMP Walk Test</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># Test SNMPv2c connectivity
+snmpwalk -v2c -c MONITORING_RO 192.168.1.10 sysDescr.0
+
+# Get system information
+snmpget -v2c -c MONITORING_RO 192.168.1.10 \
+  sysDescr.0 \
+  sysObjectID.0 \
+  sysUpTime.0 \
+  sysContact.0 \
+  sysName.0 \
+  sysLocation.0
+
+# List all interfaces
+snmpwalk -v2c -c MONITORING_RO 192.168.1.10 ifDescr
+
+# Test SNMPv3
+snmpwalk -v3 -u MYMONITORINGUSER -l authPriv -a SHA -A 'AuthPassword123!' -x AES -X 'PrivPassword123!' 192.168.1.10 sysDescr.0</code></pre>
+            </div>
+
+            <h3>Verify Nagios Configuration</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>Validate Nagios Config</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># Verify Nagios configuration
+sudo /usr/local/nagios/bin/nagios -v /usr/local/nagios/etc/nagios.cfg
+
+# Restart Nagios if validation passes
+sudo systemctl restart nagios
+
+# Check Nagios status
+sudo systemctl status nagios</code></pre>
+            </div>
+
+            <h3>Test Specific MDS OIDs</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>Cisco MDS Specific OIDs</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code># System information
+snmpget -v2c -c MONITORING_RO 192.168.1.10 1.3.6.1.2.1.1.1.0
+
+# Chassis serial number
+snmpwalk -v2c -c MONITORING_RO 192.168.1.10 1.3.6.1.4.1.9.9.513.1.1.1.5
+
+# Power supply status
+snmpwalk -v2c -c MONITORING_RO 192.168.1.10 1.3.6.1.4.1.9.9.513.1.2.1.3
+
+# Fan status
+snmpwalk -v2c -c MONITORING_RO 192.168.1.10 1.3.6.1.4.1.9.9.513.1.3.1.3
+
+# Port status (ifIndex to interface mapping)
+snmpwalk -v2c -c MONITORING_RO 192.168.1.10 ifOperStatus
+
+# FC-specific statistics
+snmpwalk -v2c -c MONITORING_RO 192.168.1.10 1.3.6.1.4.1.9.9.289</code></pre>
+            </div>
+
+            <h3>Expected Output Examples</h3>
+            <div class="output-example">
+                <h4>SNMP Walk Output</h4>
+                <pre>SNMPv2-MIB::sysDescr.0 = STRING: Cisco Storage Area Networking Operating System (SAN-OS) Software
+SNMPv2-MIB::sysUpTime.0 = Timeticks: (1234567) 3 days, 9 hours, 56 minutes, 7 seconds
+SNMPv2-MIB::sysContact.0 = STRING: SAN Admin Team &lt;san-admin@company.com&gt;
+SNMPv2-MIB::sysName.0 = STRING: mds-9148-dc1
+SNMPv2-MIB::sysLocation.0 = STRING: Data Center A - Rack 15</pre>
+            </div>
+        </section>
+
+        <!-- Troubleshooting Section -->
+        <section id="troubleshooting" class="content-section">
+            <h2>🔍 Troubleshooting</h2>
+
+            <div class="accordion">
+                <div class="accordion-item">
+                    <button class="accordion-header">SNMP Timeout / No Response</button>
+                    <div class="accordion-content">
+                        <div class="code-block">
+                            <pre><code># Common causes and solutions:
+
+# 1. Check network connectivity
+ping 192.168.1.10
+
+# 2. Verify SNMP is enabled on switch
+show feature | include snmp
+
+# 3. Check firewall rules on switch
+show ip access-lists
+
+# 4. Verify community string
+snmpwalk -v2c -c MONITORING_RO 192.168.1.10 sysDescr.0
+
+# 5. Check SNMP statistics on switch
+show snmp statistics
+
+# 6. Debug SNMP on switch (use cautiously in production)
+debug snmp packet
+terminal monitor</code></pre>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="accordion-item">
+                    <button class="accordion-header">Authentication Failed (SNMPv3)</button>
+                    <div class="code-block">
+                        <pre><code># Verify SNMPv3 user configuration
+show snmp user
+
+# Check authentication protocol matches
+# Common issues:
+# - Wrong username
+# - Wrong authentication password
+# - Wrong privacy password
+# - Mismatched auth/priv protocols
+
+# Test with verbose output
+snmpwalk -v3 -u MYMONITORINGUSER -l authPriv -a SHA -A 'AuthPassword123!' \
+  -x AES -X 'PrivPassword123!' 192.168.1.10 sysDescr.0 -D snmp</code></pre>
+                    </div>
+                </div>
+
+                <div class="accordion-item">
+                    <button class="accordion-header">Traps Not Received</button>
+                    <div class="code-block">
+                        <pre><code># On the switch:
+show snmp host
+show logging last 50
+
+# On Nagios server:
+sudo systemctl status snmptrapd
+sudo tail -f /var/log/snmptrapd.log
+
+# Test trap generation from switch:
+# Generate a test trap by toggling a port or creating a zone change
+
+# Verify UDP 162 is open on Nagios server:
+sudo netstat -tulpn | grep 162
+sudo firewall-cmd --list-ports | grep 162</code></pre>
+                    </div>
+                </div>
+
+                <div class="accordion-item">
+                    <button class="accordion-header">OID Not Found</button>
+                    <div class="code-block">
+                        <pre><code># Ensure MIBs are loaded
+export MIBS=+ALL
+
+# Try using numeric OIDs instead of names
+snmpwalk -v2c -c MONITORING_RO 192.168.1.10 1.3.6.1.2.1.1
+
+# Download missing MIBs
+download-mibs
+
+# Check MIB directory
+ls -la /usr/share/snmp/mibs/ | grep -i cisco</code></pre>
+                    </div>
+                </div>
+
+                <div class="accordion-item">
+                    <button class="accordion-header">Nagios Shows Unknown Status</button>
+                    <div class="code-block">
+                        <pre><code># Check plugin execution manually
+/usr/lib64/nagios/plugins/check_snmp -H 192.168.1.10 -C MONITORING_RO -o sysUpTime.0
+
+# Check Nagios logs
+sudo tail -f /usr/local/nagios/var/nagios.log
+
+# Verify plugin permissions
+ls -la /usr/lib64/nagios/plugins/check_snmp
+
+# Check SELinux (if enabled)
+getenforce
+sudo ausearch -m avc -ts recent | grep snmp</code></pre>
+                    </div>
+                </div>
+            </div>
+
+            <h3>Useful Debug Commands</h3>
+            <div class="code-block">
+                <div class="code-header">
+                    <span>Switch Debugging</span>
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                </div>
+                <pre><code>! Show SNMP configuration
+show running-config snmp
+
+! Show SNMP statistics
+show snmp statistics
+
+! Clear SNMP statistics (for fresh monitoring)
+clear snmp statistics
+
+! Test SNMP locally
+test snmp request v2c comm MONITORING_RO 127.0.0.1 get sysDescr.0
+
+! Monitor SNMP in real-time
+show snmp statistics detail</code></pre>
+            </div>
+        </section>
+
+        <!-- Quick Reference Section -->
+        <section id="quick-reference" class="content-section">
+            <h2>📋 Quick Reference</h2>
+
+            <h3>Common Cisco MDS OIDs</h3>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>OID</th>
+                            <th>Description</th>
+                            <th>Type</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>1.3.6.1.2.1.1.1.0</td>
+                            <td>System Description</td>
+                            <td>String</td>
+                        </tr>
+                        <tr>
+                            <td>1.3.6.1.2.1.1.3.0</td>
+                            <td>System Uptime</td>
+                            <td>Timeticks</td>
+                        </tr>
+                        <tr>
+                            <td>1.3.6.1.2.1.1.4.0</td>
+                            <td>System Contact</td>
+                            <td>String</td>
+                        </tr>
+                        <tr>
+                            <td>1.3.6.1.2.1.1.5.0</td>
+                            <td>System Name</td>
+                            <td>String</td>
+                        </tr>
+                        <tr>
+                            <td>1.3.6.1.2.1.1.6.0</td>
+                            <td>System Location</td>
+                            <td>String</td>
+                        </tr>
+                        <tr>
+                            <td>1.3.6.1.2.1.2.2.1.8</td>
+                            <td>Interface Operational Status</td>
+                            <td>Integer</td>
+                        </tr>
+                        <tr>
+                            <td>1.3.6.1.2.1.31.1.1.1.6</td>
+                            <td>Interface In Octets</td>
+                            <td>Counter64</td>
+                        </tr>
+                        <tr>
+                            <td>1.3.6.1.2.1.31.1.1.1.10</td>
+                            <td>Interface Out Octets</td>
+                            <td>Counter64</td>
+                        </tr>
+                        <tr>
+                            <td>1.3.6.1.4.1.9.9.513.1.1.1.5</td>
+                            <td>Chassis Serial Number</td>
+                            <td>String</td>
+                        </tr>
+                        <tr>
+                            <td>1.3.6.1.4.1.9.9.513.1.2.1.3</td>
+                            <td>Power Supply Status</td>
+                            <td>Integer</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>Interface Status Codes</h3>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Value</th>
+                            <th>Status</th>
+                            <th>Description</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>1</td>
+                            <td>up</td>
+                            <td>Interface is operational</td>
+                        </tr>
+                        <tr>
+                            <td>2</td>
+                            <td>down</td>
+                            <td>Interface is not operational</td>
+                        </tr>
+                        <tr>
+                            <td>3</td>
+                            <td>testing</td>
+                            <td>Interface is in test mode</td>
+                        </tr>
+                        <tr>
+                            <td>4</td>
+                            <td>unknown</td>
+                            <td>Interface status is unknown</td>
+                        </tr>
+                        <tr>
+                            <td>5</td>
+                            <td>dormant</td>
+                            <td>Interface is dormant</td>
+                        </tr>
+                        <tr>
+                            <td>6</td>
+                            <td>notPresent</td>
+                            <td>Interface component is missing</td>
+                        </tr>
+                        <tr>
+                            <td>7</td>
+                            <td>lowerLayerDown</td>
+                            <td>Down due to lower layer status</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>Default SNMP Ports</h3>
+            <div class="info-grid">
+                <div class="info-card">
+                    <h4>📤 SNMP Requests</h4>
+                    <p><strong>UDP 161</strong><br>Used for GET, GETNEXT, GETBULK requests from manager to agent</p>
+                </div>
+                <div class="info-card">
+                    <h4>📥 SNMP Traps</h4>
+                    <p><strong>UDP 162</strong><br>Used for trap/inform messages from agent to manager</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <div class="container">
+            <p>&copy; 2024 SNMP Configuration Guide for Cisco MDS 9000 & Nagios</p>
+            <p>This guide is for educational purposes. Always test configurations in a lab environment before production deployment.</p>
+        </div>
+    </footer>
+
+    <script src="script.js"></script>
+</body>
+</html>
