@@ -1,4 +1,1 @@
-```
-# Build artifacts
-*.html
-```
+Nothing needs to be added to .gitignore since the changes only include source files (.js, .css) without any build artifacts, dependencies, or temporary files.
